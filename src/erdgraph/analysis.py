@@ -81,3 +81,39 @@ def data_pointers(img: Image) -> Iterator[tuple[int, int, int, str]]:
             continue
         if img.is_code(t):
             yield site, 0, t, "ptr"
+
+
+_TERMINAL = {"ret", "int3", "ud2", "jmp"}
+
+
+def leaf_end(img: Image, va: int, limit: int = 4096) -> int | None:
+    """End of a function without unwind data: decode forward, follow forward branches,
+    stop at a terminal instruction no pending branch jumps past."""
+    sec = img.section_of(va)
+    if sec is None or not sec.executable:
+        return None
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    code = img.read(va, min(limit, sec.end - va))
+    reach = va
+    end = None
+    for a, sz, mn, op in md.disasm_lite(code, va):
+        nxt = a + sz
+        if mn.startswith("j") and op.startswith("0x"):
+            t = int(op, 16)
+            if va <= t < va + limit:
+                reach = max(reach, t)
+        if mn in _TERMINAL and nxt > reach:
+            end = nxt
+            break
+    return end
+
+
+def leaf_functions(img: Image, call_targets: set[int], covered) -> list[tuple[int, int, None]]:
+    out = []
+    for t in sorted(call_targets):
+        if covered(t) or not img.is_code(t):
+            continue
+        e = leaf_end(img, t)
+        if e:
+            out.append((t, e, None))
+    return out

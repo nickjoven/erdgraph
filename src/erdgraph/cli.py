@@ -17,6 +17,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("port", help="carry labels from one build to another by signature")
     p.add_argument("src")
     p.add_argument("dst")
+    p = sub.add_parser("harvest", help="propose names from embedded qualified-name strings")
+    p.add_argument("--apply", action="store_true", help="write proposals (default: dry run)")
+    p.add_argument("--build")
     sub.add_parser("serve", help="run the MCP server on stdio")
     a = ap.parse_args(argv)
     ws = Workspace(a.home)
@@ -28,6 +31,8 @@ def main(argv: list[str] | None = None) -> None:
             print(k, m.get("steam_buildid"), m["ingested_at"], m.get("manifest_cid", "-"))
     elif a.cmd == "port":
         print(json.dumps(ws.port_labels(ws.build(a.src), ws.build(a.dst)), indent=2))
+    elif a.cmd == "harvest":
+        print(json.dumps(ws.harvest(ws.build(a.build), dry_run=not a.apply), indent=2))
     elif a.cmd == "serve":
         from .server import make_server
         make_server(ws).run("stdio")

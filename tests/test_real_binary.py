@@ -26,3 +26,16 @@ def test_rtti_recovers_known_classes(img):
     assert names["CS::WorldChrManImp"].vtables
     bij = names["CS::BreakInJoinSessionJob"]
     assert [b for b, _ in bij.bases][0] == ".?AVJoinSessionJobBase@CS@@"
+
+
+def test_lua_bindings_and_harvest(tmp_path):
+    from erdgraph.workspace import Workspace
+    ws = Workspace(tmp_path)
+    ws.ingest(__import__("pathlib").Path(EXE), log=lambda *_: None)
+    b = ws.build()
+    binds = ws.lua_bindings(b)
+    assert len(binds) > 500
+    names = {n for _, _, n in binds}
+    assert {"HostDead", "OnIrregularLeaveSession", "StartClientLeaveAroundHost"} <= names
+    assert len({h for _, h, _ in binds}) == len(binds)
+    assert ws.harvest(b)["qualified_name_candidates"] > 300

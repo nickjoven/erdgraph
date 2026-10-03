@@ -58,9 +58,9 @@ class Names:
         if va in self.strings:
             t = self.strings[va]
             return repr(t if len(t) <= 80 else t[:77] + "...")
-        if va in self.f_set:
-            return f"sub_{va:X}"
         f = self.function_of(va)
+        if va in self.f_set and not (f and f[2]):
+            return f"sub_{va:X}"
         if f:
             root = f[2] or f[0]
             return f"{self.name(root)}+{va - root:#x}"

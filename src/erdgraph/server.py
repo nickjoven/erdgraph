@@ -249,6 +249,40 @@ def make_server(ws: Workspace) -> MCPServer:
                 "edges": [[hex(a), hex(c)] for a, c in edges if a in seen and c in seen]}
 
     @srv.tool()
+    def global_info(addr: str, build: str = "", limit: int = 20) -> dict:
+        """What lives in a global: writers, readers, and the RTTI classes whose vtables the writers take,
+        which usually identifies a singleton pointer's type. Also the nearest qualified-name strings the
+        writers reference."""
+        b, n = B(build)
+        va = n.resolve(addr)
+        acc = b.con.execute("SELECT kind, count(*), count(DISTINCT func_va) FROM xrefs WHERE dst=? GROUP BY kind",
+                            (va,)).fetchall()
+        writers = [r[0] for r in b.con.execute(
+            "SELECT DISTINCT func_va FROM xrefs WHERE dst=? AND kind='write' LIMIT ?", (va, limit))]
+        votes: dict[str, int] = {}
+        for w in writers:
+            for (cname,) in b.con.execute(
+                    "SELECT c.name FROM xrefs x JOIN vtables v ON v.va=x.dst JOIN classes c ON c.td_va=v.td_va "
+                    "WHERE x.func_va=? AND x.kind='lea'", (w,)):
+                votes[cname] = votes.get(cname, 0) + 1
+            for (callee,) in b.con.execute("SELECT DISTINCT dst FROM xrefs WHERE func_va=? AND kind='call'", (w,)):
+                for (cname,) in b.con.execute(
+                        "SELECT c.name FROM xrefs x JOIN vtables v ON v.va=x.dst JOIN classes c ON c.td_va=v.td_va "
+                        "WHERE x.func_va=? AND x.kind='lea' AND v.offset=0", (callee,)):
+                    votes[cname] = votes.get(cname, 0) + 1
+        return {
+            "global": named(n, va),
+            "section": (b.img.section_of(va).name if b.img.section_of(va) else None),
+            "access": [{"kind": k, "refs": c, "functions": f} for k, c, f in acc],
+            "writers": [named(n, w) for w in writers],
+            "readers_sample": [named(n, r[0]) for r in b.con.execute(
+                "SELECT DISTINCT func_va FROM xrefs WHERE dst=? AND kind='read' LIMIT 10", (va,))],
+            "class_votes": sorted(({"class": c, "votes": v} for c, v in votes.items()), key=lambda x: -x["votes"])[:10],
+            "note": "class_votes counts vtables whose address writers (or their direct callees) take; "
+                    "a singleton's own class usually tops it, but treat it as evidence, not proof",
+        }
+
+    @srv.tool()
     def read_memory(addr: str, size: int = 64, build: str = "") -> dict:
         """Static bytes from the image, with qword interpretation and names for pointer-looking values."""
         b, n = B(build)
@@ -314,6 +348,15 @@ def make_server(ws: Workspace) -> MCPServer:
         """Carry proposed/confirmed labels from one build to another via their signatures."""
         out = ws.port_labels(ws.build(src_build), ws.build(dst_build or None))
         names_cache.pop(ws.build(dst_build or None).key, None)
+        return out
+
+    @srv.tool()
+    def harvest_names(dry_run: bool = True, build: str = "") -> dict:
+        """Propose names from embedded qualified-name strings (e.g. 'CS::FieldArea::IsEnableFastTravel')
+        referenced by exactly one function. Labels land as 'proposed' at confidence 0.55 for review."""
+        b, n = B(build)
+        out = ws.harvest(b, dry_run=dry_run)
+        n.reload_labels()
         return out
 
     @srv.tool()

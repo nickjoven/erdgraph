@@ -9,6 +9,7 @@ Layout under $ERDGRAPH_HOME (default ~/.local/share/erdgraph):
 """
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -112,7 +113,7 @@ class Workspace:
         con.executemany("INSERT INTO sections VALUES (?,?,?,?)",
                         [(s.name, s.va, s.vsize, int(s.executable)) for s in img.sections])
         funcs = img.functions()
-        con.executemany("INSERT OR IGNORE INTO functions VALUES (?,?,?)", funcs)
+        con.executemany("INSERT OR IGNORE INTO functions VALUES (?,?,?,'pdata')", funcs)
         log(f"functions: {len(funcs)}")
         con.executemany("INSERT INTO exports VALUES (?,?)", img.exports)
         con.executemany("INSERT OR IGNORE INTO imports VALUES (?,?,?)", img.imports)
@@ -130,7 +131,19 @@ class Workspace:
         con.executemany("INSERT OR IGNORE INTO strings VALUES (?,?,?)", analysis.strings(img))
         n = 0
         batch = []
-        for row in analysis.sweep(img, funcs):
+        code_refs = list(analysis.sweep(img, funcs))
+        starts = sorted(f[0] for f in funcs)
+        ends = dict((f[0], f[1]) for f in funcs)
+
+        def covered(va: int) -> bool:
+            i = bisect.bisect_right(starts, va) - 1
+            return i >= 0 and va < ends[starts[i]]
+
+        leaves = analysis.leaf_functions(img, {d for _, _, d, k in code_refs if k == "call"}, covered)
+        con.executemany("INSERT OR IGNORE INTO functions VALUES (?,?,?,'leaf')", leaves)
+        log(f"leaf functions (call targets without unwind data): {len(leaves)}")
+        code_refs += list(analysis.sweep(img, leaves))
+        for row in code_refs:
             batch.append(row)
             if len(batch) >= 100_000:
                 con.executemany("INSERT INTO xrefs VALUES (?,?,?,?)", batch)
@@ -251,6 +264,68 @@ class Workspace:
         if warn:
             event["warning"] = f"ket provenance skipped: {warn}"
         return event
+
+    _QUALIFIED = re.compile(r"^(?:[A-Za-z_]\w*::)+~?[A-Za-z_]\w*$")
+
+    def harvest_candidates(self, b: Build) -> list[tuple[int, str]]:
+        """Functions that reference exactly one qualified-name string ('NS::Class::Method') which no
+        other function references. FromSoft's profiling/debug macros embed the enclosing function's
+        name, so this names the function itself. Registration tables (several names) are excluded."""
+        by_text: dict[str, set[int]] = {}
+        for text, f in b.con.execute(
+                "SELECT s.text, x.func_va FROM strings s JOIN xrefs x ON x.dst=s.va WHERE x.func_va!=0"):
+            if self._QUALIFIED.match(text) and not re.search(r"::(STEP|SETP|Step)_", text) and not text.endswith(
+                    ("::THIS_CLASS", "::FD4STEPTEMPLATEBASE_CHILD_CLASS")):
+                by_text.setdefault(text, set()).add(f)
+        per_func: dict[int, list[str]] = {}
+        for text, fs in by_text.items():
+            if len(fs) == 1:
+                per_func.setdefault(next(iter(fs)), []).append(text)
+        labelled = {r[0] for r in b.con.execute("SELECT va FROM labels WHERE status!='refuted'")}
+        return sorted((f, ts[0]) for f, ts in per_func.items() if len(ts) == 1 and f not in labelled)
+
+    def lua_bindings(self, b: Build) -> list[tuple[int, int, str]]:
+        """(registration_fn, handler_fn, lua_name) for static initialisers that bind a native handler
+        to a Lua/event name. Shape: takes a DLRF::*MethodInvoker vtable, references exactly one string,
+        and takes exactly two code addresses (the handler, then the atexit destructor)."""
+        inv = [r[0] for r in b.con.execute(
+            "SELECT v.va FROM vtables v JOIN classes c ON c.td_va=v.td_va WHERE c.name LIKE 'DLRF::DL%MethodInvoker%'")]
+        if not inv:
+            return []
+        regs = [r[0] for r in b.con.execute(
+            f"SELECT DISTINCT func_va FROM xrefs WHERE kind='lea' AND dst IN ({','.join('?' * len(inv))})", inv)]
+        out = []
+        for f in regs:
+            code = [r[0] for r in b.con.execute(
+                "SELECT dst FROM xrefs WHERE func_va=? AND kind='lea' ORDER BY insn_va", (f,)) if b.img.is_code(r[0])]
+            strs = {r[0] for r in b.con.execute(
+                "SELECT s.text FROM xrefs x JOIN strings s ON s.va=x.dst WHERE x.func_va=?", (f,))}
+            if len(code) == 2 and len(strs) == 1:
+                out.append((f, code[0], next(iter(strs))))
+        handlers = [h for _, h, _ in out]
+        dup = {h for h in handlers if handlers.count(h) > 1}
+        return [t for t in out if t[1] not in dup]
+
+    def harvest(self, b: Build, dry_run: bool = True) -> dict:
+        labelled = {r[0] for r in b.con.execute("SELECT va FROM labels WHERE status!='refuted'")}
+        cands = self.harvest_candidates(b)
+        lua = [t for t in self.lua_bindings(b) if t[1] not in labelled]
+        if not dry_run:
+            for va, name in cands:
+                self.propose_label(b, va, name, "function",
+                                   f"sole qualified-name string {name!r} referenced by this function and no other",
+                                   0.55, agent="erdgraph-harvest")
+            for reg, handler, name in lua:
+                self.propose_label(b, handler, f"lua::{name}", "function",
+                                   f"native handler bound to Lua name {name!r} by static initialiser {hex(reg)} "
+                                   "(MethodInvoker vtable + this code address)", 0.7, agent="erdgraph-harvest")
+                if reg not in labelled:
+                    self.propose_label(b, reg, f"luareg::{name}", "function",
+                                       f"static initialiser registering Lua name {name!r}", 0.7,
+                                       agent="erdgraph-harvest")
+        return {"qualified_name_candidates": len(cands), "lua_binding_candidates": len(lua), "applied": not dry_run,
+                "sample": [{"va": hex(v), "name": n} for v, n in cands[:10]]
+                + [{"va": hex(h), "name": f"lua::{n}"} for _, h, n in lua[:10]]}
 
     def port_labels(self, src: Build, dst: Build) -> dict:
         """Re-find labelled addresses in another build: signature first, then string anchor.

@@ -1,3 +1,4 @@
 # erdgraph graph.sqlite schema changelog (append-only)
 v1 2026-10-03 initial: meta sections functions classes class_bases vtables vtable_slots exports imports strings xrefs labels
 v1 2026-10-03 labels.anchor TEXT added (optional; migrate() adds it to older v1 dbs); xrefs.kind gains 'ptr' (func_va=0, insn_va=data site)
+v1 2026-10-03 functions.source TEXT DEFAULT 'pdata' added; 'leaf' rows are call targets without unwind data, bounds by forward decode

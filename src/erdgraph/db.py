@@ -9,7 +9,7 @@ SCHEMA_VERSION = 1
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS sections (name TEXT, va INTEGER, vsize INTEGER, executable INTEGER);
-CREATE TABLE IF NOT EXISTS functions (va INTEGER PRIMARY KEY, end_va INTEGER, parent_va INTEGER);
+CREATE TABLE IF NOT EXISTS functions (va INTEGER PRIMARY KEY, end_va INTEGER, parent_va INTEGER, source TEXT DEFAULT 'pdata');
 CREATE TABLE IF NOT EXISTS classes (td_va INTEGER PRIMARY KEY, mangled TEXT, name TEXT);
 CREATE TABLE IF NOT EXISTS class_bases (td_va INTEGER, ord INTEGER, base_mangled TEXT, mdisp INTEGER);
 CREATE TABLE IF NOT EXISTS vtables (va INTEGER PRIMARY KEY, td_va INTEGER, col_va INTEGER, offset INTEGER, nslots INTEGER);
@@ -57,7 +57,8 @@ def connect(path: Path, readonly: bool = False) -> sqlite3.Connection:
     return con
 
 
-_ADDED_COLUMNS = [("labels", "anchor", "TEXT")]  # optional, non-breaking (same schema version)
+# optional, non-breaking additions (same schema version)
+_ADDED_COLUMNS = [("labels", "anchor", "TEXT"), ("functions", "source", "TEXT DEFAULT 'pdata'")]
 
 
 def migrate(con: sqlite3.Connection) -> None:

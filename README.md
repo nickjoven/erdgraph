@@ -13,6 +13,7 @@ Ingest takes about 8 seconds and needs no disassembler install.
 | Source in the binary | What you get |
 |---|---|
 | Exception table (`.pdata`) | Exact function bounds, with cold fragments linked to their parent |
+| Call targets without unwind data | ~18k leaf functions, bounds found by forward decode |
 | MSVC RTTI | ~12k classes with demangled template names, hierarchy and offsets, ~10k vtables |
 | Code sweep (capstone) | Calls, tail jumps, IAT calls, and RIP-relative reads, writes and address-takes |
 | Base relocations | Every pointer from data into code: initializer tables, callback tables, vtables |
@@ -40,12 +41,25 @@ wildcarded. Many functions share a shape, so labels also store a string anchor: 
 longest string referenced only by that function. Strings survive patches far
 better than code bytes do. Ported labels come in as `ported` and still need review.
 
+## Harvests
+
+Two structural patterns name about 1,700 functions automatically, as proposals:
+
+- **Lua bindings.** Static initialisers bind native handlers to Lua event names
+  such as `HostDead` or `StartClientLeaveAroundHost`. These come in at confidence 0.7.
+- **Qualified-name strings.** Debug macros embed names like
+  `CS::FieldArea::IsEnableFastTravel`. A string used by exactly one function names
+  it, at confidence 0.55.
+
+`docs/coop-map.md` applies these to the co-op session rules.
+
 ## Use
 
 ```sh
 uv sync
 uv run erdgraph ingest "/mnt/f/SteamLibrary/steamapps/common/ELDEN RING/Game/eldenring.exe"
 uv run erdgraph builds
+uv run erdgraph harvest --apply   # bulk proposals; about 2 minutes, mostly ket writes
 uv run erdgraph serve          # MCP on stdio
 ```
 
@@ -69,6 +83,8 @@ claude mcp add --scope user erdgraph -- uv --directory ~/code/erdgraph run erdgr
 | `read_memory` | Static bytes with pointer naming |
 | `make_signature`, `scan_signature` | Unique AOB patterns for hooks and for patch survival |
 | `propose_label`, `review_label`, `labels`, `port_labels` | The naming lifecycle |
+| `global_info` | Writers, readers, and the classes whose vtables the writers take, which identifies singletons |
+| `harvest_names` | Bulk proposals from Lua bindings and embedded qualified-name strings |
 | `sql` | Read-only SQL over the whole graph |
 
 Most tools accept a name where they take an address: a label, an export, a class
