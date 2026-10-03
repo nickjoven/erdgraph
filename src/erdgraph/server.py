@@ -61,6 +61,7 @@ def make_server(ws: Workspace) -> MCPServer:
         secs = [dict(r) for r in b.con.execute("SELECT name, printf('0x%x', va) va, vsize, executable FROM sections")]
         labels = dict(b.con.execute("SELECT status, count(*) FROM labels GROUP BY status").fetchall())
         return {"build": b.key, "steam_buildid": b.meta.get("steam_buildid"), "counts": b.meta["counts"],
+                "provenance": "ket" if ws.ket.available else "off (ket not on PATH)",
                 "sections": secs, "labels": labels,
                 "note": "functions come from .pdata; the second executable section is protection code without unwind data"}
 

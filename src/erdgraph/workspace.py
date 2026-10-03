@@ -175,6 +175,9 @@ class Workspace:
         con.close()
         meta["graph_blake3"] = blake3.blake3((tmp / "graph.sqlite").read_bytes()).hexdigest()
         (tmp / "manifest.json").write_text(json.dumps(meta, indent=2) + "\n")
+        meta["provenance"] = "ket" if self.ket.available else "off"
+        if not self.ket.available:
+            log("warning: ket not found; this build has no manifest CID or build node")
         try:
             meta["manifest_cid"] = self.ket.put(tmp / "manifest.json")
             meta["build_node"] = self.ket.node(

@@ -53,21 +53,40 @@ Two structural patterns name about 1,700 functions automatically, as proposals:
 
 `docs/coop-map.md` applies these to the co-op session rules.
 
-## Use
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) and your own copy of Elden Ring. uv
+fetches Python 3.12 and prebuilt wheels, so there is nothing to compile.
 
 ```sh
-uv sync
-uv run erdgraph ingest "/mnt/f/SteamLibrary/steamapps/common/ELDEN RING/Game/eldenring.exe"
-uv run erdgraph builds
-uv run erdgraph harvest --apply   # bulk proposals; about 2 minutes, mostly ket writes
-uv run erdgraph serve          # MCP on stdio
+uv tool install git+https://github.com/nickjoven/erdgraph
+erdgraph ingest                 # finds eldenring.exe in your Steam libraries
+claude mcp add --scope user erdgraph -- erdgraph serve
 ```
 
-`.mcp.json` registers the server for Claude Code sessions opened in this repo. For
-every session:
+`ingest` reads Steam's `libraryfolders.vdf` on Windows, WSL and Linux. If the
+game lives elsewhere, pass the path to `eldenring.exe`.
+
+[ket](https://github.com/nickjoven/ket) is optional. With it on PATH, every build
+and label gets a content ID and lineage. Without it, everything else works and
+erdgraph says once that provenance is off. Set `ERDGRAPH_KET` to use a ket
+binary under another name.
+
+To work on erdgraph itself:
 
 ```sh
-claude mcp add --scope user erdgraph -- uv --directory ~/code/erdgraph run erdgraph serve
+git clone https://github.com/nickjoven/erdgraph && cd erdgraph
+uv sync
+uv run erdgraph ingest
+claude mcp add --scope user erdgraph -- uv --directory "$PWD" run erdgraph serve
+```
+
+Other commands:
+
+```sh
+erdgraph builds                 # ingested builds
+erdgraph harvest --apply        # bulk proposals; about 2 minutes with ket, mostly ket writes
+erdgraph port <old> <new>       # carry labels to a new game build
 ```
 
 ## Tools

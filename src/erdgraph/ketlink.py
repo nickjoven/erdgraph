@@ -10,13 +10,19 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+NO_KET = ("erdgraph: ket not found on PATH; provenance is off (labels and builds get no CIDs). "
+          "Install ket from https://github.com/nickjoven/ket to enable it.")
 
 
 class Ket:
     def __init__(self, home: Path):
         self.home = home
-        self.bin = shutil.which("ket")
+        self.bin = shutil.which(os.environ.get("ERDGRAPH_KET", "ket"))
+        if self.bin is None:
+            print(NO_KET, file=sys.stderr)
 
     @property
     def available(self) -> bool:

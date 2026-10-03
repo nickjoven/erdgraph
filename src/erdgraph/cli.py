@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .workspace import Workspace
@@ -12,7 +13,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--home", type=Path, help="workspace dir (env ERDGRAPH_HOME)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("ingest", help="analyse an executable into a new build")
-    p.add_argument("exe", type=Path)
+    p.add_argument("exe", type=Path, nargs="?", help="default: find eldenring.exe in your Steam libraries")
     sub.add_parser("builds", help="list ingested builds")
     p = sub.add_parser("port", help="carry labels from one build to another by signature")
     p.add_argument("src")
@@ -24,7 +25,14 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     ws = Workspace(a.home)
     if a.cmd == "ingest":
-        print(json.dumps(ws.ingest(a.exe), indent=2))
+        exe = a.exe
+        if exe is None:
+            from .steam import find_game
+            exe = find_game()
+            if exe is None:
+                ap.error("could not find eldenring.exe in any Steam library; pass its path")
+            print(f"found {exe}", file=sys.stderr)
+        print(json.dumps(ws.ingest(exe, log=lambda m: print(m, file=sys.stderr)), indent=2))
     elif a.cmd == "builds":
         for k in ws.build_keys():
             m = ws.build(k).meta

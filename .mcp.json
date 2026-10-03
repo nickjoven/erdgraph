@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "erdgraph": {
-      "command": "uv",
-      "args": ["--directory", "${HOME}/code/erdgraph", "run", "erdgraph", "serve"]
-    }
-  }
-}
