@@ -3,6 +3,8 @@ name = "erdgraph"
 version = "0.1.0"
 description = "Static call/RTTI/xref graph of Elden Ring's executable, served to agents over MCP, with ket provenance for labels"
 readme = "README.md"
+license = "MIT"
+keywords = ["elden-ring", "reverse-engineering", "mcp", "modding", "rtti"]
 authors = [
     { name = "Nick Joven", email = "106778049+nickjoven@users.noreply.github.com" }
 ]
@@ -14,6 +16,9 @@ dependencies = [
     "numpy>=2.5.3",
     "pefile>=2024.8.26",
 ]
+
+[project.urls]
+Repository = "https://github.com/nickjoven/erdgraph"
 
 [project.scripts]
 erdgraph = "erdgraph.cli:main"

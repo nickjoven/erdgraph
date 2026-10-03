@@ -142,3 +142,19 @@ repository holds no game data, and the schema history is in
 uv run pytest                                          # unit and synthetic
 ERDGRAPH_TEST_EXE=/path/to/eldenring.exe uv run pytest # plus real-binary checks
 ```
+
+## Scope and legal
+
+erdgraph is an independent project. It is not affiliated with or endorsed by
+FromSoftware or Bandai Namco. It ships no game files: it analyses a copy of the
+executable you already own, and that copy and everything derived from it stay in
+your local workspace.
+
+It does static analysis only. It does not touch Easy Anti-Cheat, connect to
+FromSoftware's servers, or modify the game. Anything built on these findings
+should run offline, as every Elden Ring mod loader already does.
+
+## License
+
+MIT. See `LICENSE`.
+
