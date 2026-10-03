@@ -1,0 +1,28 @@
+[project]
+name = "erdgraph"
+version = "0.1.0"
+description = "Static call/RTTI/xref graph of Elden Ring's executable, served to agents over MCP, with ket provenance for labels"
+readme = "README.md"
+authors = [
+    { name = "Nick Joven", email = "106778049+nickjoven@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "blake3>=1.0.10",
+    "capstone>=5.0.9",
+    "mcp>=2.3.0",
+    "numpy>=2.5.3",
+    "pefile>=2024.8.26",
+]
+
+[project.scripts]
+erdgraph = "erdgraph.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

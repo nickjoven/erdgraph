@@ -1,0 +1,109 @@
+# erdgraph
+
+A static graph of Elden Ring's executable, served to agents over MCP. It is the
+mapping layer for an open-source co-op mod: find the code that enforces session
+rules, name it with evidence, and keep those names alive across game patches.
+
+It works on any MSVC-built PE64, but every default and example targets `eldenring.exe`.
+
+## What it extracts
+
+Ingest takes about 8 seconds and needs no disassembler install.
+
+| Source in the binary | What you get |
+|---|---|
+| Exception table (`.pdata`) | Exact function bounds, with cold fragments linked to their parent |
+| MSVC RTTI | ~12k classes with demangled template names, hierarchy and offsets, ~10k vtables |
+| Code sweep (capstone) | Calls, tail jumps, IAT calls, and RIP-relative reads, writes and address-takes |
+| Base relocations | Every pointer from data into code: initializer tables, callback tables, vtables |
+| Data sections | ASCII and UTF-16 strings, joined to the functions that use them |
+| Export and import tables | 560 named Scaleform and Wwise exports, Steam and Win32 imports |
+
+The second executable section is the protection layer. It has no unwind data,
+so it is not part of the function graph.
+
+## Labels and provenance
+
+Names are claims, so they go through a lifecycle instead of being written as facts.
+
+1. An agent gathers evidence and calls `propose_label` with a rationale and a confidence.
+2. A separate pass calls `review_label` with `confirms` or `refutes`.
+3. A game patch arrives: ingest the new exe, then `port_labels` re-finds each name in the new build.
+
+Each event becomes a [ket](https://github.com/nickjoven/ket) DAG node. Proposals hang
+off the build node with a `proposes` edge, and reviews hang off the proposal with
+`confirms` or `refutes`. Ported labels link back with `derives`. Every event is also
+appended to `labels.log` as JSONL.
+
+Porting tries an AOB signature first, with RIP-relative and branch operands
+wildcarded. Many functions share a shape, so labels also store a string anchor: the
+longest string referenced only by that function. Strings survive patches far
+better than code bytes do. Ported labels come in as `ported` and still need review.
+
+## Use
+
+```sh
+uv sync
+uv run erdgraph ingest "/mnt/f/SteamLibrary/steamapps/common/ELDEN RING/Game/eldenring.exe"
+uv run erdgraph builds
+uv run erdgraph serve          # MCP on stdio
+```
+
+`.mcp.json` registers the server for Claude Code sessions opened in this repo. For
+every session:
+
+```sh
+claude mcp add --scope user erdgraph -- uv --directory ~/code/erdgraph run erdgraph serve
+```
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `builds`, `overview` | What has been ingested, counts, label status |
+| `find` | Substring search over classes, labels, exports, strings, imports |
+| `class_info` | Bases, derived classes, vtables with named slots, constructor and destructor candidates |
+| `function_info` | Bounds, callers, callees, imports, strings, globals, vtable slots, data pointers |
+| `disassemble` | Annotated listing with names resolved inline |
+| `xrefs_to`, `callgraph` | Who references an address, and call neighbourhoods |
+| `read_memory` | Static bytes with pointer naming |
+| `make_signature`, `scan_signature` | Unique AOB patterns for hooks and for patch survival |
+| `propose_label`, `review_label`, `labels`, `port_labels` | The naming lifecycle |
+| `sql` | Read-only SQL over the whole graph |
+
+Most tools accept a name where they take an address: a label, an export, a class
+name for its primary vftable, `Class::vfN` for a virtual slot, or `sub_XXXXXXXX`.
+
+## Workspace
+
+`$ERDGRAPH_HOME`, default `~/.local/share/erdgraph`:
+
+```
+.ket/                          shared ket store across builds
+labels.log                     append-only label events
+builds/<blake3[:16]>/image.bin read-only copy of the analysed exe
+builds/<blake3[:16]>/graph.sqlite
+builds/<blake3[:16]>/manifest.json   hashes, Steam build id, PDB GUID, ket CIDs
+```
+
+The workspace contains a copy of the game executable. Keep it local. The
+repository holds no game data, and the schema history is in
+`src/erdgraph/schema.changelog`.
+
+## Limits
+
+- Static only. Replication timing, packet ordering and authority rules need a
+  runtime harness on the Windows side, which is the next layer.
+- Indirect calls through registers and virtual dispatch are not resolved to
+  targets. Vtable slots and data pointers cover much of that ground.
+- No decompiler. Disassembly is what agents read today. A Ghidra backend needs
+  JDK 21 and is a planned addition.
+- About 2% of RTTI names use forms the demangler skips, mostly member-function
+  pointers inside `std::_Binder`. They stay mangled and searchable.
+
+## Tests
+
+```sh
+uv run pytest                                          # unit and synthetic
+ERDGRAPH_TEST_EXE=/path/to/eldenring.exe uv run pytest # plus real-binary checks
+```

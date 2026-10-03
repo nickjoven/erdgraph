@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# workspaces hold a copy of the game executable; never commit them
+*.sqlite
+image.bin
+.ket/
